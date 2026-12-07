@@ -38,17 +38,27 @@ func (s *OrderService) GetById(id string) (*dto.OrderResponse, error) {
 
 	order, err := s.repo.FindByID(id)
 
-	if order != nil {
-		response := mapper.ToOrderResponse(order)
-		s.logger.Info("Order found", slog.String("id", id), slog.Any("data", response))
-		return response, nil
-	}
-
 	if err != nil {
-		s.logger.Error("Failed to find order", slog.String("id", id), slog.Any("error", err))
+		s.logger.Error(
+			"Failed to find order",
+			slog.String("id", id),
+			slog.Any("error", err),
+		)
 		return nil, err
 	}
 
-	s.logger.Info("Order not found", slog.String("id", id))
-	return nil, util.ErrOrderNotFound
+	if order == nil {
+		s.logger.Info("Order not found", slog.String("id", id))
+		return nil, util.ErrOrderNotFound
+	}
+
+	response := mapper.ToOrderResponse(order)
+
+	s.logger.Info(
+		"Order found",
+		slog.String("id", id),
+		slog.Any("data", response),
+	)
+
+	return response, nil
 }
