@@ -7,6 +7,7 @@ import (
 	"github.com/guiibueno/orders-api-go/internal/application/mapper"
 	"github.com/guiibueno/orders-api-go/internal/application/port/inbound"
 	"github.com/guiibueno/orders-api-go/internal/application/port/outbound"
+	"github.com/guiibueno/orders-api-go/internal/application/util"
 )
 
 type OrderService struct {
@@ -24,10 +25,11 @@ func (s *OrderService) Create(request dto.CreateOrderRequest) (string, error) {
 	order, err := s.repo.Save(request)
 
 	if err != nil {
-		s.logger.Error("Failed to create order", slog.Any("order", request), slog.String("error", err.Error()))
+		s.logger.Error("Failed to create order", slog.Any("order", request), slog.Any("error", err))
 		return "", err
 	}
 
+	s.logger.Info("Order created", slog.String("id", order.ID), slog.Any("data", order))
 	return order.ID, nil
 }
 
@@ -36,10 +38,17 @@ func (s *OrderService) GetById(id string) (*dto.OrderResponse, error) {
 
 	order, err := s.repo.FindByID(id)
 
+	if order != nil {
+		response := mapper.ToOrderResponse(order)
+		s.logger.Info("Order found", slog.String("id", id), slog.Any("data", response))
+		return response, nil
+	}
+
 	if err != nil {
-		s.logger.Error("Failed to find order", slog.String("id", id), slog.String("error", err.Error()))
+		s.logger.Error("Failed to find order", slog.String("id", id), slog.Any("error", err))
 		return nil, err
 	}
 
-	return mapper.ToOrderResponse(order), nil
+	s.logger.Info("Order not found", slog.String("id", id))
+	return nil, util.ErrOrderNotFound
 }

@@ -1,11 +1,13 @@
 package rest
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
 	"github.com/guiibueno/orders-api-go/internal/application/dto"
 	"github.com/guiibueno/orders-api-go/internal/application/port/inbound"
+	"github.com/guiibueno/orders-api-go/internal/application/util"
 )
 
 type OrderHandler struct {
@@ -17,28 +19,27 @@ func NewOrderHandler(service inbound.OrderInputPort) *OrderHandler {
 }
 
 func (h *OrderHandler) CreateOrder(c *gin.Context) {
-	var order dto.CreateOrderRequest
+	var request dto.CreateOrderRequest
 
-	if err := c.ShouldBindJSON(&order); err != nil {
-		c.Header("Content-Type", "application/problem+json")
-		c.JSON(http.StatusBadRequest, gin.H{
-			"title":    "Bad Request",
-			"status":   http.StatusBadRequest,
-			"detail":   "Invalid request body",
-			"instance": c.Request.URL.Path,
-		})
+	if err := c.ShouldBindJSON(&request); err != nil {
+		h.respondProblem(
+			c,
+			http.StatusBadRequest,
+			"Bad Request",
+			"Invalid request body",
+		)
 		return
 	}
 
-	orderID, err := h.service.Create(order)
+	orderID, err := h.service.Create(request)
+
 	if err != nil {
-		c.Header("Content-Type", "application/problem+json")
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"title":    "Internal Server Error",
-			"status":   http.StatusInternalServerError,
-			"detail":   "An unexpected error occurred",
-			"instance": c.Request.URL.Path,
-		})
+		h.respondProblem(
+			c,
+			http.StatusInternalServerError,
+			"Internal Server Error",
+			"An unexpected error occurred",
+		)
 		return
 	}
 
@@ -52,15 +53,40 @@ func (h *OrderHandler) GetOrderByID(c *gin.Context) {
 	order, err := h.service.GetById(id)
 
 	if err != nil {
-		c.Header("Content-Type", "application/problem+json")
-		c.JSON(http.StatusNotFound, gin.H{
-			"title":    "Not Found",
-			"status":   http.StatusNotFound,
-			"detail":   "The requested order was not found",
-			"instance": c.Request.URL.Path,
-		})
+		if errors.Is(err, util.ErrOrderNotFound) {
+			h.respondProblem(
+				c,
+				http.StatusNotFound,
+				"Not Found",
+				"The requested order was not found",
+			)
+			return
+		}
+
+		h.respondProblem(
+			c,
+			http.StatusInternalServerError,
+			"Internal Server Error",
+			"An unexpected error occurred",
+		)
 		return
 	}
 
 	c.JSON(http.StatusOK, order)
+}
+
+func (h *OrderHandler) respondProblem(
+	c *gin.Context,
+	status int,
+	title string,
+	detail string,
+) {
+	c.Header("Content-Type", "application/problem+json")
+
+	c.JSON(status, gin.H{
+		"title":    title,
+		"status":   status,
+		"detail":   detail,
+		"instance": c.Request.URL.Path,
+	})
 }

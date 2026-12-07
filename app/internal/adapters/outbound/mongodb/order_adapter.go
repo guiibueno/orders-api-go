@@ -2,11 +2,15 @@ package mongodb
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/guiibueno/orders-api-go/internal/application/domain"
 	"github.com/guiibueno/orders-api-go/internal/application/dto"
 	"github.com/guiibueno/orders-api-go/internal/application/port/outbound"
+	"github.com/guiibueno/orders-api-go/internal/application/util"
 	"github.com/guiibueno/orders-api-go/internal/infrastructure/config"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -15,13 +19,15 @@ import (
 
 type OrderRepository struct {
 	collection *mongo.Collection
+	logger     *slog.Logger
 }
 
-func NewOrderRepository(client *mongo.Client) outbound.OrderOutputPort {
+func NewOrderRepository(client *mongo.Client, logger *slog.Logger) outbound.OrderOutputPort {
 	collection := client.Database(config.GetMongoDBName()).Collection("orders")
 
 	return &OrderRepository{
 		collection: collection,
+		logger:     logger,
 	}
 }
 
@@ -47,12 +53,28 @@ func (r *OrderRepository) Save(entity dto.CreateOrderRequest) (*domain.Order, er
 
 	result, err := r.collection.InsertOne(ctx, doc)
 	if err != nil {
-		return nil, err
+		adapterError := fmt.Errorf("%w: failed to insert order: %w", util.ErrPersistence, err)
+
+		r.logger.Error(
+			"Failed to insert order",
+			slog.Any("order", entity),
+			slog.Any("error", adapterError),
+		)
+
+		return nil, adapterError
 	}
 
 	objectID, ok := result.InsertedID.(bson.ObjectID)
 	if !ok {
-		return nil, mongo.ErrNilDocument
+		adapterError := fmt.Errorf("%w: unexpected inserted ID type", util.ErrPersistence)
+
+		r.logger.Error(
+			"Failed to insert order",
+			slog.Any("order", entity),
+			slog.Any("error", adapterError),
+		)
+
+		return nil, adapterError
 	}
 
 	doc.ID = objectID
@@ -77,7 +99,19 @@ func (r *OrderRepository) FindByID(id string) (*domain.Order, error) {
 
 	err = r.collection.FindOne(ctx, filter).Decode(&document)
 	if err != nil {
-		return nil, err
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return nil, nil
+		}
+
+		adapterError := fmt.Errorf("%w: failed to find order: %w", util.ErrPersistence, err)
+
+		r.logger.Error(
+			"Failed to find order by id",
+			slog.Any("id", id),
+			slog.Any("error", adapterError),
+		)
+
+		return nil, adapterError
 	}
 
 	return document.ToDomain(), nil

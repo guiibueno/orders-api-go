@@ -32,7 +32,7 @@ func main() {
 	}
 	defer mongoClient.Disconnect()
 
-	orderRepository := mongodb.NewOrderRepository(mongoClient.GetClient())
+	orderRepository := mongodb.NewOrderRepository(mongoClient.GetClient(), logger)
 	orderService := service.NewOrderService(orderRepository, logger)
 	orderHandler := rest.NewOrderHandler(orderService)
 
