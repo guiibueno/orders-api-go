@@ -24,6 +24,78 @@ services:
       ME_CONFIG_BASICAUTH_PASSWORD: 123456
     depends_on:
       - mongodb
+  
+  redpanda:
+    image: redpandadata/redpanda:latest
+    container_name: redpanda
+    command:
+      - redpanda
+      - start
+      - --mode
+      - dev-container
+      - --smp
+      - "1"
+      - --memory
+      - 512M
+      - --reserve-memory
+      - 0M
+      - --node-id
+      - "0"
+      - --kafka-addr
+      - internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr
+      - internal://redpanda:9092,external://localhost:19092
+    ports:
+      - "19092:19092"
+      - "9644:9644"
+    volumes:
+      - redpanda_data:/var/lib/redpanda/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - rpk cluster health
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redpanda-init:
+    image: redpandadata/redpanda:latest
+    container_name: redpanda-init
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        rpk topic create orders.created \
+          --partitions 3 \
+          --replicas 1 \
+          --brokers redpanda:9092 || true
+    restart: "no"
+  redpanda-console:
+    image: docker.redpanda.com/redpandadata/console:v3.15.0
+    container_name: redpanda-console
+    entrypoint: /bin/sh
+    command:
+      - -c
+      - |
+        echo "$$CONSOLE_CONFIG_FILE" > /tmp/config.yml
+        /app/console
+    environment:
+      CONFIG_FILEPATH: /tmp/config.yml
+      CONSOLE_CONFIG_FILE: |
+        kafka:
+          brokers:
+            - redpanda:9092
+        server:
+          listenPort: 8082
+    ports:
+      - "8082:8082"
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   mongo_data:
+  redpanda_data:

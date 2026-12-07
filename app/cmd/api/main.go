@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/guiibueno/orders-api-go/internal/adapters/inbound/rest"
+	"github.com/guiibueno/orders-api-go/internal/adapters/outbound/kafka"
 	"github.com/guiibueno/orders-api-go/internal/adapters/outbound/mongodb"
 	"github.com/guiibueno/orders-api-go/internal/application/service"
 	"github.com/guiibueno/orders-api-go/internal/infrastructure/config"
@@ -32,8 +33,11 @@ func main() {
 	}
 	defer mongoClient.Disconnect()
 
+	producer := kafka.NewProducer(config.GetKafkaBrokers(), logger)
+	defer producer.Close()
+
 	orderRepository := mongodb.NewOrderRepository(mongoClient.GetClient(), logger)
-	orderService := service.NewOrderService(orderRepository, logger)
+	orderService := service.NewOrderService(orderRepository, producer, logger)
 	orderHandler := rest.NewOrderHandler(orderService)
 
 	r := gin.New()
