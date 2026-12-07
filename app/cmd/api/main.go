@@ -1,15 +1,47 @@
 package main
 
 import (
-	"log"
+	"log/slog"
 	"net/http"
+	"os"
 
 	"github.com/gin-gonic/gin"
+	"github.com/guiibueno/orders-api-go/internal/adapters/inbound/rest"
+	"github.com/guiibueno/orders-api-go/internal/adapters/outbound/mongodb"
+	"github.com/guiibueno/orders-api-go/internal/application/service"
+	"github.com/guiibueno/orders-api-go/internal/infrastructure/config"
+	mongodbInfra "github.com/guiibueno/orders-api-go/internal/infrastructure/database/mongodb"
+	"github.com/guiibueno/orders-api-go/internal/infrastructure/middleware"
+	"github.com/joho/godotenv"
 )
 
 func main() {
-	// Initialize a router with default Logger and Recovery middleware
-	r := gin.Default()
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+		Level: slog.LevelInfo,
+	}))
+
+	err := godotenv.Load()
+	if err != nil {
+		logger.Error("Unable to load environment variables")
+	}
+
+	mongoClient, err := mongodbInfra.NewClient(config.GetMongoDBURI())
+	if err != nil {
+		logger.Error("Failed to initialize MongoDB", "error", err)
+		return
+	}
+	defer mongoClient.Disconnect()
+
+	orderRepository := mongodb.NewOrderRepository(mongoClient.GetClient())
+	orderService := service.NewOrderService(orderRepository, logger)
+	orderHandler := rest.NewOrderHandler(orderService)
+
+	r := gin.New()
+
+	r.Use(middleware.LoggerMiddleware(logger))
+	r.Use(gin.Recovery())
+
+	rest.RegisterOrderRoutes(r, orderHandler)
 
 	// Liveness probe
 	r.GET("/healthz", func(c *gin.Context) {
@@ -18,6 +50,6 @@ func main() {
 
 	// Start the server on localhost:8080
 	if err := r.Run(); err != nil {
-		log.Fatalf("failed to run server: %v", err)
+		logger.Error("failed to run server", "error", err)
 	}
 }
